@@ -760,6 +760,39 @@
         </div>
     </div>
 
+    <!-- ================= MODAL LOADING CETAK DOKUMEN (PERSENTASE 0-100%) ================= -->
+    <div id="print-loading-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4" aria-live="polite" aria-busy="true">
+        <div class="bg-[#faf7f2] rounded-3xl max-w-md w-full p-7 shadow-2xl border-2 border-gold-500/60 space-y-5 fade-in">
+            <div class="flex items-center justify-between gap-3">
+                <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-extrabold uppercase tracking-wider">
+                    <i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin text-amanna-800"></i>
+                    <span>Sedang Mencetak</span>
+                </div>
+                <div id="print-loading-percent" class="text-2xl font-extrabold text-amanna-950 font-mono tabular-nums">0%</div>
+            </div>
+
+            <div class="space-y-1.5 text-center sm:text-left">
+                <h3 id="print-loading-title" class="text-lg sm:text-xl font-extrabold text-amanna-950">Menyiapkan Dokumen Cetak...</h3>
+                <p id="print-loading-subtitle" class="text-xs sm:text-sm text-slate-600 leading-relaxed">Mohon tunggu dan jangan tinggalkan layar ini hingga proses mencapai 100%.</p>
+            </div>
+
+            <div class="space-y-1.5">
+                <div class="w-full h-3.5 rounded-full bg-stone-200 overflow-hidden border border-stone-300/80 p-0.5">
+                    <div id="print-loading-bar" class="h-full rounded-full bg-gradient-to-r from-amanna-700 via-amanna-600 to-gold-500 transition-all duration-200 ease-out" style="width: 0%;"></div>
+                </div>
+                <div class="flex items-center justify-between text-[11px] font-bold text-slate-500">
+                    <span>Progres Penyusunan Dokumen</span>
+                    <span id="print-loading-percent-label" class="font-mono text-amanna-900">0%</span>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-stone-200 px-4 py-3 text-xs text-slate-700 flex items-center gap-2.5">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-600 animate-ping shrink-0"></span>
+                <span id="print-loading-detail" class="leading-snug">Menghubungkan ke Google Apps Script &amp; Google Docs...</span>
+            </div>
+        </div>
+    </div>
+
     <!-- ================= TOAST CONTAINER ================= -->
     <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
@@ -1040,6 +1073,31 @@
             },
             generatedRaportDocs: {},
             raportDocError: '',
+            selectedKelasSiswa: {
+                tk: 'SEMUA',
+                madrasah: 'SEMUA'
+            },
+            selectedSemesterSiswa: {
+                tk: 'SEMUA',
+                madrasah: 'SEMUA'
+            },
+            selectedTahunSiswa: {
+                tk: 'SEMUA',
+                madrasah: 'SEMUA'
+            },
+            selectedKelasRaport: 'SEMUA',
+            selectedSemesterRaport: 'SEMUA',
+            selectedTahunRaport: 'SEMUA',
+            generatedClassDocs: {
+                tk: {},
+                madrasah: {},
+                raport: {}
+            },
+            classDocError: {
+                tk: '',
+                madrasah: '',
+                raport: ''
+            },
             gsUrl: ''
         };
 
@@ -1628,6 +1686,396 @@
             }
         }
 
+        function buildFilterCacheKey(kelasVal, semesterVal, tahunVal) {
+            return `${String(kelasVal || 'SEMUA').trim()}|${String(semesterVal || 'SEMUA').trim()}|${String(tahunVal || 'SEMUA').trim()}`;
+        }
+
+        function getSiswaKelasValue(s) {
+            return String(s?.kelas ?? s?.['KELAS'] ?? s?.rombel ?? s?.['ROMBEL'] ?? '').trim();
+        }
+
+        function getSiswaSemesterValue(s) {
+            return String(s?.semester ?? s?.['SEMESTER'] ?? '').trim();
+        }
+
+        function getSiswaTahunValue(s) {
+            return String(s?.tahun_ajaran ?? s?.['TAHUN AJARAN'] ?? s?.tahun ?? s?.['TAHUN'] ?? s?.tahun_masuk ?? s?.['TAHUN MASUK'] ?? '').trim();
+        }
+
+        function getAvailableKelasSiswa(lembagaUnit) {
+            const list = getSiswaList(lembagaUnit);
+            const set = new Set();
+            list.forEach(s => {
+                const k = getSiswaKelasValue(s);
+                if (k) set.add(k);
+            });
+            return Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
+        }
+
+        function getAvailableSemesterSiswa(lembagaUnit) {
+            const list = getSiswaList(lembagaUnit);
+            const set = new Set();
+            list.forEach(s => {
+                const val = getSiswaSemesterValue(s);
+                if (val) set.add(val);
+            });
+            return Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
+        }
+
+        function getAvailableTahunSiswa(lembagaUnit) {
+            const list = getSiswaList(lembagaUnit);
+            const set = new Set();
+            list.forEach(s => {
+                const val = getSiswaTahunValue(s);
+                if (val) set.add(val);
+            });
+            return Array.from(set).sort((a, b) => b.localeCompare(a, 'id'));
+        }
+
+        function getFilteredSiswa(lembagaUnit, kelasVal, semesterVal, tahunVal) {
+            const list = getSiswaList(lembagaUnit);
+            const kTarget = String(kelasVal || 'SEMUA').trim().toLowerCase();
+            const sTarget = String(semesterVal || 'SEMUA').trim().toLowerCase();
+            const tTarget = String(tahunVal || 'SEMUA').trim().toLowerCase();
+
+            return list.filter(s => {
+                const matchK = !kTarget || kTarget === 'semua' || getSiswaKelasValue(s).toLowerCase() === kTarget;
+                const matchS = !sTarget || sTarget === 'semua' || getSiswaSemesterValue(s).toLowerCase() === sTarget;
+                const matchT = !tTarget || tTarget === 'semua' || getSiswaTahunValue(s).toLowerCase() === tTarget;
+                return matchK && matchS && matchT;
+            });
+        }
+
+        function syncSelectedSiswaAfterFilter(lembagaUnit) {
+            const k = appState.selectedKelasSiswa?.[lembagaUnit] || 'SEMUA';
+            const s = appState.selectedSemesterSiswa?.[lembagaUnit] || 'SEMUA';
+            const t = appState.selectedTahunSiswa?.[lembagaUnit] || 'SEMUA';
+            const matching = getFilteredSiswa(lembagaUnit, k, s, t);
+            if (matching.length > 0) {
+                appState.selectedCetakSiswaId[lembagaUnit] = matching[0].id_siswa;
+            }
+        }
+
+        function handleSelectKelasSiswa(lembagaUnit, kelasVal) {
+            if (!appState.selectedKelasSiswa) appState.selectedKelasSiswa = {};
+            appState.selectedKelasSiswa[lembagaUnit] = kelasVal || 'SEMUA';
+            appState.classDocError[lembagaUnit] = '';
+            syncSelectedSiswaAfterFilter(lembagaUnit);
+            renderUnitSubMenu(lembagaUnit);
+        }
+
+        function handleSelectSemesterSiswa(lembagaUnit, semesterVal) {
+            if (!appState.selectedSemesterSiswa) appState.selectedSemesterSiswa = {};
+            appState.selectedSemesterSiswa[lembagaUnit] = semesterVal || 'SEMUA';
+            appState.classDocError[lembagaUnit] = '';
+            syncSelectedSiswaAfterFilter(lembagaUnit);
+            renderUnitSubMenu(lembagaUnit);
+        }
+
+        function handleSelectTahunSiswa(lembagaUnit, tahunVal) {
+            if (!appState.selectedTahunSiswa) appState.selectedTahunSiswa = {};
+            appState.selectedTahunSiswa[lembagaUnit] = tahunVal || 'SEMUA';
+            appState.classDocError[lembagaUnit] = '';
+            syncSelectedSiswaAfterFilter(lembagaUnit);
+            renderUnitSubMenu(lembagaUnit);
+        }
+
+        function getAvailableKelasRaport() {
+            const list = appState.raport_deskriptif_tk || [];
+            const set = new Set();
+            list.forEach(r => {
+                const k = String(r?.kelas || '').trim();
+                if (k) set.add(k);
+            });
+            return Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
+        }
+
+        function getAvailableSemesterRaport() {
+            const list = appState.raport_deskriptif_tk || [];
+            const set = new Set();
+            list.forEach(r => {
+                const val = String(r?.semester || '').trim();
+                if (val) set.add(val);
+            });
+            return Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
+        }
+
+        function getAvailableTahunRaport() {
+            const list = appState.raport_deskriptif_tk || [];
+            const set = new Set();
+            list.forEach(r => {
+                const val = String(r?.tahun || '').trim();
+                if (val) set.add(val);
+            });
+            return Array.from(set).sort((a, b) => b.localeCompare(a, 'id'));
+        }
+
+        function getFilteredRaport(kelasVal, semesterVal, tahunVal) {
+            const list = appState.raport_deskriptif_tk || [];
+            const kTarget = String(kelasVal || 'SEMUA').trim().toLowerCase();
+            const sTarget = String(semesterVal || 'SEMUA').trim().toLowerCase();
+            const tTarget = String(tahunVal || 'SEMUA').trim().toLowerCase();
+
+            return list.filter(r => {
+                const matchK = !kTarget || kTarget === 'semua' || String(r?.kelas || '').trim().toLowerCase() === kTarget;
+                const matchS = !sTarget || sTarget === 'semua' || String(r?.semester || '').trim().toLowerCase() === sTarget;
+                const matchT = !tTarget || tTarget === 'semua' || String(r?.tahun || '').trim().toLowerCase() === tTarget;
+                return matchK && matchS && matchT;
+            });
+        }
+
+        function syncSelectedRaportAfterFilter() {
+            const matching = getFilteredRaport(
+                appState.selectedKelasRaport || 'SEMUA',
+                appState.selectedSemesterRaport || 'SEMUA',
+                appState.selectedTahunRaport || 'SEMUA'
+            );
+            if (matching.length > 0) {
+                appState.selectedCetakDeskriptifId = matching[0].id_raport;
+            }
+        }
+
+        function handleSelectKelasRaport(kelasVal) {
+            appState.selectedKelasRaport = kelasVal || 'SEMUA';
+            appState.classDocError.raport = '';
+            syncSelectedRaportAfterFilter();
+            renderUnitSubMenu('tk');
+        }
+
+        function handleSelectSemesterRaport(semesterVal) {
+            appState.selectedSemesterRaport = semesterVal || 'SEMUA';
+            appState.classDocError.raport = '';
+            syncSelectedRaportAfterFilter();
+            renderUnitSubMenu('tk');
+        }
+
+        function handleSelectTahunRaport(tahunVal) {
+            appState.selectedTahunRaport = tahunVal || 'SEMUA';
+            appState.classDocError.raport = '';
+            syncSelectedRaportAfterFilter();
+            renderUnitSubMenu('tk');
+        }
+
+        async function cetakSatuKelasDocs(lembagaUnit, openMode = 'doc') {
+            const cfg = TEMPLATE_DOCS_CONFIG[lembagaUnit];
+            const activeKelas = appState.selectedKelasSiswa?.[lembagaUnit] || 'SEMUA';
+            const activeSemester = appState.selectedSemesterSiswa?.[lembagaUnit] || 'SEMUA';
+            const activeTahun = appState.selectedTahunSiswa?.[lembagaUnit] || 'SEMUA';
+            const filterKey = buildFilterCacheKey(activeKelas, activeSemester, activeTahun);
+            const students = getFilteredSiswa(lembagaUnit, activeKelas, activeSemester, activeTahun);
+
+            if (!students.length) {
+                const msg = `Tidak ada data siswa ${cfg.lembaga_label} yang sesuai filter (Kelas: ${activeKelas}, Semester: ${activeSemester}, TA: ${activeTahun}).`;
+                appState.classDocError[lembagaUnit] = msg;
+                renderUnitSubMenu(lembagaUnit);
+                showToast(msg, 'error');
+                return;
+            }
+
+            const url = (document.getElementById('gs-webapp-url')?.value || appState.gsUrl || '').trim();
+            if (!url) {
+                appState.docGenError[lembagaUnit] = 'URL Google Apps Script Web App belum diisi. Masukkan URL Apps Script di bawah ini agar Cetak 1 Kelas dapat membuat Google Docs.';
+                renderUnitSubMenu(lembagaUnit);
+                showToast('URL Apps Script belum diisi.', 'error');
+                return;
+            }
+
+            appState.classDocError[lembagaUnit] = '';
+            appState.docGenError[lembagaUnit] = '';
+            const kelasLabel = activeKelas === 'SEMUA' ? 'SEMUA_KELAS' : activeKelas;
+            const semesterLabel = activeSemester === 'SEMUA' ? 'SEMUA_SEMESTER' : activeSemester;
+            const tahunLabel = activeTahun === 'SEMUA' ? 'SEMUA_TA' : activeTahun;
+
+            showPrintLoading(
+                `Mencetak 1 Kelas (${kelasLabel})`,
+                `Semester ${activeSemester} • TA ${activeTahun} (${students.length} siswa ${cfg.lembaga_label}). Jangan tinggalkan layar ini hingga 100%.`,
+                `Menyiapkan data ${students.length} siswa...`
+            );
+
+            try {
+                updatePrintLoadingDetail(`Menyiapkan data ${students.length} siswa (${kelasLabel}, ${semesterLabel}, ${tahunLabel})...`, 22);
+                const siswaPayloads = students.map(s => ({
+                    id_siswa: s.id_siswa,
+                    kelas: getSiswaKelasValue(s),
+                    semester: getSiswaSemesterValue(s),
+                    tahun_ajaran: getSiswaTahunValue(s),
+                    data: toSheetSiswaRow(s),
+                    placeholders: buildSiswaPlaceholders(s)
+                }));
+
+                let json = null;
+                let lastErr = '';
+
+                try {
+                    const res = await fetch(url, {
+                        method: 'POST',
+                        redirect: 'follow',
+                        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                        body: JSON.stringify({
+                            action: 'generate_doc_kelas_siswa',
+                            lembaga: lembagaUnit,
+                            kelas: kelasLabel,
+                            semester: semesterLabel,
+                            tahun_ajaran: tahunLabel,
+                            templateId: cfg.template_id,
+                            sheet: cfg.sheet_name,
+                            keepDocCopy: true,
+                            students: siswaPayloads
+                        })
+                    });
+                    const rawText = await res.text();
+                    json = JSON.parse(rawText);
+                } catch (postErr) {
+                    lastErr = postErr?.message || String(postErr);
+                }
+
+                updatePrintLoadingDetail('Memproses hasil dokumen dari server...', 88);
+                const docUrl = json?.docUrl || json?.docurl || json?.documentUrl || '';
+                const pdfUrl = json?.pdfUrl || json?.downloadUrl || '';
+                const targetUrl = openMode === 'pdf' ? (pdfUrl || docUrl) : (docUrl || pdfUrl);
+
+                if (json && json.status === 'ok' && targetUrl) {
+                    if (!appState.generatedClassDocs[lembagaUnit]) appState.generatedClassDocs[lembagaUnit] = {};
+                    appState.generatedClassDocs[lembagaUnit][filterKey] = {
+                        docUrl,
+                        pdfUrl,
+                        fileName: json.fileName || `IDENTITAS_1_KELAS_${cfg.lembaga_label}_${kelasLabel}_${semesterLabel}_${tahunLabel}`,
+                        totalSiswa: json.totalSiswa || students.length,
+                        generatedAt: new Date().toLocaleTimeString('id-ID')
+                    };
+                    appState.classDocError[lembagaUnit] = '';
+                    renderUnitSubMenu(lembagaUnit);
+
+                    const win = window.open(targetUrl, '_blank', 'noopener,noreferrer');
+                    if (!win) {
+                        showToast('Pop-up diblokir browser. Klik tombol Buka Google Docs 1 Kelas di halaman.', 'info');
+                    } else {
+                        showToast(`Dokumen 1 Kelas berhasil dibuat (${students.length} siswa).`, 'success');
+                    }
+                } else {
+                    const errMsg = json?.message || (lastErr
+                        ? `Gagal membuat dokumen 1 kelas (${lastErr}). Pastikan Apps Script mendukung action "generate_doc_kelas_siswa" dan Web App di-deploy untuk "Anyone".`
+                        : 'Apps Script tidak mengembalikan docUrl/pdfUrl untuk cetak 1 kelas.');
+                    appState.classDocError[lembagaUnit] = errMsg;
+                    renderUnitSubMenu(lembagaUnit);
+                    showToast(errMsg, 'error');
+                }
+            } finally {
+                hidePrintLoading();
+            }
+        }
+
+        async function cetakSatuKelasRaportDocs(openMode = 'doc') {
+            const cfg = TEMPLATE_DOCS_CONFIG.tk;
+            const activeKelas = appState.selectedKelasRaport || 'SEMUA';
+            const activeSemester = appState.selectedSemesterRaport || 'SEMUA';
+            const activeTahun = appState.selectedTahunRaport || 'SEMUA';
+            const filterKey = buildFilterCacheKey(activeKelas, activeSemester, activeTahun);
+            const rows = getFilteredRaport(activeKelas, activeSemester, activeTahun);
+
+            if (!rows.length) {
+                const msg = `Tidak ada data raport yang sesuai filter (Kelas: ${activeKelas}, Semester: ${activeSemester}, TA: ${activeTahun}).`;
+                appState.classDocError.raport = msg;
+                renderUnitSubMenu('tk');
+                showToast(msg, 'error');
+                return;
+            }
+
+            const url = (document.getElementById('gs-webapp-url')?.value || appState.gsUrl || '').trim();
+            if (!url) {
+                appState.raportDocError = 'URL Google Apps Script Web App belum diisi. Masukkan URL Apps Script di bawah ini agar Cetak 1 Kelas dapat membuat Google Docs.';
+                renderUnitSubMenu('tk');
+                showToast('URL Apps Script belum diisi.', 'error');
+                return;
+            }
+
+            appState.classDocError.raport = '';
+            appState.raportDocError = '';
+            const kelasLabel = activeKelas === 'SEMUA' ? 'SEMUA_KELAS' : activeKelas;
+            const semesterLabel = activeSemester === 'SEMUA' ? 'SEMUA_SEMESTER' : activeSemester;
+            const tahunLabel = activeTahun === 'SEMUA' ? 'SEMUA_TA' : activeTahun;
+
+            showPrintLoading(
+                `Mencetak Raport 1 Kelas (${kelasLabel})`,
+                `Semester ${activeSemester} • TA ${activeTahun} (${rows.length} siswa TK). Jangan tinggalkan layar ini hingga 100%.`,
+                `Menyiapkan data ${rows.length} raport...`
+            );
+
+            try {
+                updatePrintLoadingDetail(`Menyiapkan data ${rows.length} raport (${kelasLabel}, ${semesterLabel}, ${tahunLabel})...`, 22);
+                const raportPayloads = rows.map(r => ({
+                    id_raport: r.id_raport,
+                    kelas: r.kelas || '',
+                    semester: r.semester || '',
+                    tahun: r.tahun || '',
+                    data: toSheetDeskriptifRow(r),
+                    placeholders: buildRaportKognitifPlaceholders(r)
+                }));
+
+                let json = null;
+                let lastErr = '';
+
+                try {
+                    const res = await fetch(url, {
+                        method: 'POST',
+                        redirect: 'follow',
+                        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                        body: JSON.stringify({
+                            action: 'generate_doc_kelas_raport',
+                            lembaga: 'tk',
+                            kelas: kelasLabel,
+                            semester: semesterLabel,
+                            tahun: tahunLabel,
+                            tahun_ajaran: tahunLabel,
+                            templateId: cfg.raport_kognitif_template_id,
+                            sheet: 'DESKRIPTIF',
+                            spreadsheetId: TARGET_SPREADSHEET_ID,
+                            keepDocCopy: true,
+                            reports: raportPayloads
+                        })
+                    });
+                    const rawText = await res.text();
+                    json = JSON.parse(rawText);
+                } catch (postErr) {
+                    lastErr = postErr?.message || String(postErr);
+                }
+
+                updatePrintLoadingDetail('Memproses hasil dokumen dari server...', 88);
+                const docUrl = json?.docUrl || json?.docurl || json?.documentUrl || '';
+                const pdfUrl = json?.pdfUrl || json?.downloadUrl || '';
+                const targetUrl = openMode === 'pdf' ? (pdfUrl || docUrl) : (docUrl || pdfUrl);
+
+                if (json && json.status === 'ok' && targetUrl) {
+                    if (!appState.generatedClassDocs.raport) appState.generatedClassDocs.raport = {};
+                    appState.generatedClassDocs.raport[filterKey] = {
+                        docUrl,
+                        pdfUrl,
+                        fileName: json.fileName || `RAPORT_1_KELAS_TK_${kelasLabel}_${semesterLabel}_${tahunLabel}`,
+                        totalSiswa: json.totalSiswa || rows.length,
+                        generatedAt: new Date().toLocaleTimeString('id-ID')
+                    };
+                    appState.classDocError.raport = '';
+                    renderUnitSubMenu('tk');
+
+                    const win = window.open(targetUrl, '_blank', 'noopener,noreferrer');
+                    if (!win) {
+                        showToast('Pop-up diblokir browser. Klik tombol Buka Google Docs 1 Kelas di halaman.', 'info');
+                    } else {
+                        showToast(`Dokumen Raport 1 Kelas berhasil dibuat (${rows.length} siswa).`, 'success');
+                    }
+                } else {
+                    const errMsg = json?.message || (lastErr
+                        ? `Gagal membuat dokumen raport 1 kelas (${lastErr}). Pastikan Apps Script mendukung action "generate_doc_kelas_raport" dan Web App di-deploy untuk "Anyone".`
+                        : 'Apps Script tidak mengembalikan docUrl/pdfUrl untuk cetak raport 1 kelas.');
+                    appState.classDocError.raport = errMsg;
+                    renderUnitSubMenu('tk');
+                    showToast(errMsg, 'error');
+                }
+            } finally {
+                hidePrintLoading();
+            }
+        }
+
         async function cetakDariTemplateDocs(lembagaUnit, idSiswa, openMode = 'doc') {
             const cfg = TEMPLATE_DOCS_CONFIG[lembagaUnit];
             const s = getSiswaList(lembagaUnit).find(item => item.id_siswa === idSiswa);
@@ -1646,7 +2094,13 @@
 
             appState.docGenError[lembagaUnit] = '';
             const placeholders = buildSiswaPlaceholders(s);
-            showToast(`Menghubungi Google Apps Script untuk membuat Google Docs (${s.nama_siswa})...`, 'info');
+            updatePrintLoadingDetail(`Menyiapkan placeholder data ${s.nama_siswa}...`, 25);
+            showPrintLoading(
+                openMode === 'pdf' ? 'Menyiapkan PDF Siswa...' : 'Menyiapkan Dokumen Siswa...',
+                `Sedang memproses dokumen untuk ${s.nama_siswa} (${cfg.lembaga_label}). Tetap berada di layar ini hingga selesai.`,
+                `Menghubungi Google Apps Script (${cfg.sheet_name})...`
+            );
+            try {
 
             let json = null;
             let lastErr = '';
@@ -1691,6 +2145,7 @@
                 }
             }
 
+            updatePrintLoadingDetail('Memproses hasil dokumen dari server...', 88);
             const docUrl = json?.docUrl || json?.docurl || json?.documentUrl || '';
             const pdfUrl = json?.pdfUrl || json?.downloadUrl || '';
             const targetUrl = openMode === 'pdf'
@@ -1721,6 +2176,9 @@
                 appState.docGenError[lembagaUnit] = errMsg;
                 renderUnitSubMenu(lembagaUnit);
                 showToast(errMsg, 'error');
+            }
+            } finally {
+                hidePrintLoading();
             }
         }
 
@@ -1876,10 +2334,10 @@
                                 <button type="button" onclick="selectMenuAction('${lembagaUnit}', 'data_siswa', 'input_data_siswa')" class="px-3.5 py-2 rounded-xl bg-[#faf7f2] hover:bg-stone-200/70 text-amanna-950 border border-stone-300 text-xs font-extrabold flex items-center gap-1.5">
                                     <i data-lucide="user-plus" class="w-4 h-4"></i> Input Data Siswa
                                 </button>
+                                <button type="button" onclick="cetakSatuKelasDocs('${lembagaUnit}', 'doc')" class="px-4 py-2 rounded-xl bg-gold-500 hover:bg-gold-600 text-amanna-950 text-xs font-extrabold flex items-center gap-1.5 shadow-xs">
+                                    <i data-lucide="files" class="w-4 h-4"></i> Cetak 1 Kelas
+                                </button>
                                 ${selectedSiswa ? `
-                                    <button type="button" onclick="cetakDariTemplateDocs('${lembagaUnit}', '${escapeJs(selectedSiswa.id_siswa)}', 'doc')" class="px-4 py-2 rounded-xl bg-gold-500 hover:bg-gold-600 text-amanna-950 text-xs font-extrabold flex items-center gap-1.5 shadow-xs">
-                                        <i data-lucide="file-text" class="w-4 h-4"></i> Generate Google Docs
-                                    </button>
                                     <button type="button" onclick="cetakDariTemplateDocs('${lembagaUnit}', '${escapeJs(selectedSiswa.id_siswa)}', 'pdf')" class="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-xs">
                                         <i data-lucide="file-down" class="w-4 h-4"></i> Cetak PDF (Docs)
                                     </button>
@@ -1900,16 +2358,97 @@
                                 </button>
                             </div>
                         ` : `
-                            <div class="flex flex-col sm:flex-row sm:items-center gap-3 bg-[#faf7f2] p-4 rounded-2xl border border-stone-200">
-                                <label class="text-xs font-extrabold uppercase text-amanna-950 shrink-0">Pilih Siswa untuk Pratinjau &amp; Cetak:</label>
-                                <select onchange="previewCetakDataSiswa('${lembagaUnit}', this.value)" class="flex-1 px-3.5 py-2 rounded-xl border border-stone-300 bg-white text-sm font-semibold">
-                                    ${list.map(item => `
-                                        <option value="${escapeAttr(item.id_siswa)}" ${item.id_siswa === selectedSiswa?.id_siswa ? 'selected' : ''}>
-                                            ${escapeHtml(item.nama_siswa)} — NIK: ${escapeHtml(item.nik || '-')} | NISN: ${escapeHtml(item.nisn || '-')}
-                                        </option>
-                                    `).join('')}
-                                </select>
-                            </div>
+                            ${(() => {
+                                const kelasOptions = getAvailableKelasSiswa(lembagaUnit);
+                                const semesterOptions = getAvailableSemesterSiswa(lembagaUnit);
+                                const tahunOptions = getAvailableTahunSiswa(lembagaUnit);
+                                const activeKelas = appState.selectedKelasSiswa?.[lembagaUnit] || 'SEMUA';
+                                const activeSemester = appState.selectedSemesterSiswa?.[lembagaUnit] || 'SEMUA';
+                                const activeTahun = appState.selectedTahunSiswa?.[lembagaUnit] || 'SEMUA';
+                                const filterKey = buildFilterCacheKey(activeKelas, activeSemester, activeTahun);
+                                const filteredStudents = getFilteredSiswa(lembagaUnit, activeKelas, activeSemester, activeTahun);
+                                const matchingCount = filteredStudents.length;
+                                const classErr = appState.classDocError?.[lembagaUnit] || '';
+                                const classGen = appState.generatedClassDocs?.[lembagaUnit]?.[filterKey];
+                                return `
+                                    <div class="bg-[#faf7f2] p-4 rounded-2xl border border-stone-200 space-y-3">
+                                        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                            <div class="flex flex-col gap-1">
+                                                <label class="text-[11px] font-extrabold uppercase text-amanna-950">Kelas:</label>
+                                                <select onchange="handleSelectKelasSiswa('${lembagaUnit}', this.value)" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm font-semibold">
+                                                    <option value="SEMUA" ${activeKelas === 'SEMUA' ? 'selected' : ''}>Semua Kelas</option>
+                                                    ${kelasOptions.map(k => `<option value="${escapeAttr(k)}" ${activeKelas === k ? 'selected' : ''}>${escapeHtml(k)}</option>`).join('')}
+                                                </select>
+                                            </div>
+                                            <div class="flex flex-col gap-1">
+                                                <label class="text-[11px] font-extrabold uppercase text-amanna-950">Semester:</label>
+                                                <select onchange="handleSelectSemesterSiswa('${lembagaUnit}', this.value)" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm font-semibold">
+                                                    <option value="SEMUA" ${activeSemester === 'SEMUA' ? 'selected' : ''}>Semua Semester</option>
+                                                    ${semesterOptions.map(sem => `<option value="${escapeAttr(sem)}" ${activeSemester === sem ? 'selected' : ''}>${escapeHtml(sem)}</option>`).join('')}
+                                                </select>
+                                            </div>
+                                            <div class="flex flex-col gap-1">
+                                                <label class="text-[11px] font-extrabold uppercase text-amanna-950">Tahun Ajaran:</label>
+                                                <select onchange="handleSelectTahunSiswa('${lembagaUnit}', this.value)" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm font-semibold">
+                                                    <option value="SEMUA" ${activeTahun === 'SEMUA' ? 'selected' : ''}>Semua Tahun Ajaran</option>
+                                                    ${tahunOptions.map(th => `<option value="${escapeAttr(th)}" ${activeTahun === th ? 'selected' : ''}>${escapeHtml(th)}</option>`).join('')}
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <div class="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
+                                            <label class="text-xs font-extrabold uppercase text-amanna-950 shrink-0">Pilih Siswa Pratinjau:</label>
+                                            <select onchange="previewCetakDataSiswa('${lembagaUnit}', this.value)" class="flex-1 px-3.5 py-2 rounded-xl border border-stone-300 bg-white text-sm font-semibold">
+                                                ${(filteredStudents.length > 0 ? filteredStudents : list).map(item => {
+                                                    const kLabel = getSiswaKelasValue(item);
+                                                    const sLabel = getSiswaSemesterValue(item);
+                                                    const tLabel = getSiswaTahunValue(item);
+                                                    const metaTag = [kLabel, sLabel, tLabel].filter(Boolean).join(' • ');
+                                                    return `
+                                                        <option value="${escapeAttr(item.id_siswa)}" ${item.id_siswa === selectedSiswa?.id_siswa ? 'selected' : ''}>
+                                                            ${escapeHtml(item.nama_siswa)}${metaTag ? ` [${escapeHtml(metaTag)}]` : ''} — NIK: ${escapeHtml(item.nik || '-')}
+                                                        </option>
+                                                    `;
+                                                }).join('')}
+                                            </select>
+                                        </div>
+                                        <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 pt-2 border-t border-stone-200/70">
+                                            <span>Target <strong>Cetak 1 Kelas</strong>: Kelas <strong>${escapeHtml(activeKelas === 'SEMUA' ? 'Semua' : activeKelas)}</strong> • Semester <strong>${escapeHtml(activeSemester === 'SEMUA' ? 'Semua' : activeSemester)}</strong> • TA <strong>${escapeHtml(activeTahun === 'SEMUA' ? 'Semua' : activeTahun)}</strong> (${matchingCount} siswa).</span>
+                                            <button type="button" onclick="cetakSatuKelasDocs('${lembagaUnit}', 'doc')" class="px-3 py-1.5 rounded-lg bg-gold-500 hover:bg-gold-600 text-amanna-950 font-extrabold inline-flex items-center gap-1">
+                                                <i data-lucide="files" class="w-3.5 h-3.5"></i> Cetak 1 Kelas (${matchingCount})
+                                            </button>
+                                        </div>
+                                    </div>
+                                    ${classErr ? `
+                                        <div class="p-4 rounded-2xl bg-red-50 border border-red-200 text-xs font-bold text-red-900 flex items-center gap-2">
+                                            <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0"></i>
+                                            <span>${escapeHtml(classErr)}</span>
+                                        </div>
+                                    ` : ''}
+                                    ${classGen ? `
+                                        <div class="p-4 rounded-2xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                            <div>
+                                                <div class="text-xs font-extrabold text-amanna-950 flex items-center gap-1.5">
+                                                    <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-700"></i>
+                                                    Dokumen 1 Kelas Berhasil Dibuat (${escapeHtml(classGen.generatedAt)}) • ${escapeHtml(String(classGen.totalSiswa || matchingCount))} Siswa
+                                                </div>
+                                                <div class="text-xs text-slate-700 mt-0.5">${escapeHtml(classGen.fileName)}</div>
+                                            </div>
+                                            <div class="flex flex-wrap items-center gap-2">
+                                                ${classGen.docUrl ? `
+                                                    <a href="${escapeAttr(classGen.docUrl)}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl bg-white hover:bg-amber-100 text-amanna-950 border border-amber-400 text-xs font-extrabold inline-flex items-center gap-1.5">
+                                                        <i data-lucide="external-link" class="w-3.5 h-3.5"></i> Buka Google Docs 1 Kelas
+                                                    </a>
+                                                ` : ''}
+                                                ${classGen.pdfUrl ? `
+                                                    <a href="${escapeAttr(classGen.pdfUrl)}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl bg-amanna-800 hover:bg-amanna-900 text-white text-xs font-extrabold inline-flex items-center gap-1.5">
+                                                        <i data-lucide="file-down" class="w-3.5 h-3.5 text-gold-400"></i> Unduh PDF 1 Kelas
+                                                    </a>
+                                                ` : ''}
+                                            </div>
+                                        </div>
+                                    ` : ''}
+                                `;
+                            })()}
 
                             ${(() => {
                                 const errMsg = appState.docGenError?.[lembagaUnit] || '';
@@ -1919,7 +2458,7 @@
                                     <div class="p-4 rounded-2xl ${errMsg ? 'bg-red-50 border-red-200' : 'bg-amber-50 border-amber-200'} border space-y-3">
                                         <div class="text-xs font-extrabold ${errMsg ? 'text-red-900' : 'text-amber-950'} flex items-center gap-1.5">
                                             <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0"></i>
-                                            <span>${errMsg ? escapeHtml(errMsg) : 'URL Google Apps Script Web App belum terpasang — isi di bawah agar Generate Google Docs aktif.'}</span>
+                                            <span>${errMsg ? escapeHtml(errMsg) : 'URL Google Apps Script Web App belum terpasang — isi di bawah agar Cetak 1 Kelas aktif.'}</span>
                                         </div>
                                         <div class="flex flex-col sm:flex-row gap-2">
                                             <input type="url" id="${lembagaUnit}-inline-gs-url" value="${escapeAttr(currentGsUrl)}" placeholder="https://script.google.com/macros/s/AKfycb.../exec" class="flex-1 px-3.5 py-2 rounded-xl border border-stone-300 bg-white text-xs font-mono focus:outline-none focus:ring-2 focus:ring-amanna-600">
@@ -2651,7 +3190,13 @@
 
             appState.raportDocError = '';
             const placeholders = buildRaportKognitifPlaceholders(r);
-            showToast(`Menghubungi Google Apps Script untuk membuat Raport Kognitif (${r.nama})...`, 'info');
+            updatePrintLoadingDetail(`Menyiapkan placeholder raport ${r.nama}...`, 25);
+            showPrintLoading(
+                openMode === 'pdf' ? 'Menyiapkan PDF Raport...' : 'Menyiapkan Dokumen Raport...',
+                `Sedang memproses raport untuk ${r.nama} (${r.kelas || 'TK'}). Tetap berada di layar ini hingga selesai.`,
+                `Menghubungi Google Apps Script (sheet DESKRIPTIF)...`
+            );
+            try {
 
             let json = null;
             let lastErr = '';
@@ -2696,6 +3241,7 @@
                 }
             }
 
+            updatePrintLoadingDetail('Memproses hasil dokumen dari server...', 88);
             const docUrl = json?.docUrl || json?.docurl || json?.documentUrl || '';
             const pdfUrl = json?.pdfUrl || json?.downloadUrl || '';
             const targetUrl = openMode === 'pdf' ? (pdfUrl || docUrl) : (docUrl || pdfUrl);
@@ -2720,6 +3266,9 @@
                 appState.raportDocError = errMsg;
                 renderUnitSubMenu('tk');
                 showToast(errMsg, 'error');
+            }
+            } finally {
+                hidePrintLoading();
             }
         }
 
@@ -2925,10 +3474,10 @@
                                 <button type="button" onclick="selectMenuAction('tk', 'raport', 'input_raport_deskriptif')" class="px-3.5 py-2 rounded-xl bg-[#faf7f2] hover:bg-stone-200/70 text-amanna-950 border border-stone-300 text-xs font-extrabold flex items-center gap-1.5">
                                     <i data-lucide="file-edit" class="w-4 h-4"></i> Input Raport
                                 </button>
+                                <button type="button" onclick="cetakSatuKelasRaportDocs('doc')" class="px-4 py-2 rounded-xl bg-gold-500 hover:bg-gold-600 text-amanna-950 text-xs font-extrabold flex items-center gap-1.5 shadow-xs">
+                                    <i data-lucide="files" class="w-4 h-4"></i> Cetak 1 Kelas
+                                </button>
                                 ${r ? `
-                                    <button type="button" onclick="cetakRaportKognitifDariTemplateDocs('${escapeJs(r.id_raport)}', 'doc')" class="px-4 py-2 rounded-xl bg-gold-500 hover:bg-gold-600 text-amanna-950 text-xs font-extrabold flex items-center gap-1.5 shadow-xs">
-                                        <i data-lucide="file-text" class="w-4 h-4"></i> Generate Google Docs
-                                    </button>
                                     <button type="button" onclick="cetakRaportKognitifDariTemplateDocs('${escapeJs(r.id_raport)}', 'pdf')" class="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-xs">
                                         <i data-lucide="file-down" class="w-4 h-4"></i> Cetak PDF (Docs)
                                     </button>
@@ -2944,22 +3493,97 @@
                                 Belum ada data raport. Silakan isi form pada menu INPUT RAPORT DESKRIPTIF.
                             </div>
                         ` : `
-                            <div class="flex flex-col sm:flex-row sm:items-center gap-3 bg-[#faf7f2] p-4 rounded-2xl border border-stone-200">
-                                <label class="text-xs font-extrabold uppercase text-amanna-950 shrink-0">Pilih Raport Siswa:</label>
-                                <select onchange="previewCetakRaportDeskriptif(this.value)" class="flex-1 px-3.5 py-2 rounded-xl border border-stone-300 bg-white text-sm font-semibold">
-                                    ${list.map(item => `
-                                        <option value="${escapeAttr(item.id_raport)}" ${item.id_raport === r?.id_raport ? 'selected' : ''}>
-                                            ${escapeHtml(item.nama)} (${escapeHtml(item.kelas || '-')}) — ${escapeHtml(item.tahun || '-')} Sem ${escapeHtml(item.semester || '-')}
-                                        </option>
-                                    `).join('')}
-                                </select>
-                            </div>
+                            ${(() => {
+                                const kelasOptions = getAvailableKelasRaport();
+                                const semesterOptions = getAvailableSemesterRaport();
+                                const tahunOptions = getAvailableTahunRaport();
+                                const activeKelas = appState.selectedKelasRaport || 'SEMUA';
+                                const activeSemester = appState.selectedSemesterRaport || 'SEMUA';
+                                const activeTahun = appState.selectedTahunRaport || 'SEMUA';
+                                const filterKey = buildFilterCacheKey(activeKelas, activeSemester, activeTahun);
+                                const filteredReports = getFilteredRaport(activeKelas, activeSemester, activeTahun);
+                                const matchingCount = filteredReports.length;
+                                const classErr = appState.classDocError?.raport || '';
+                                const classGen = appState.generatedClassDocs?.raport?.[filterKey];
+                                return `
+                                    <div class="bg-[#faf7f2] p-4 rounded-2xl border border-stone-200 space-y-3">
+                                        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                            <div class="flex flex-col gap-1">
+                                                <label class="text-[11px] font-extrabold uppercase text-amanna-950">Kelas:</label>
+                                                <select onchange="handleSelectKelasRaport(this.value)" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm font-semibold">
+                                                    <option value="SEMUA" ${activeKelas === 'SEMUA' ? 'selected' : ''}>Semua Kelas</option>
+                                                    ${kelasOptions.map(k => `<option value="${escapeAttr(k)}" ${activeKelas === k ? 'selected' : ''}>${escapeHtml(k)}</option>`).join('')}
+                                                </select>
+                                            </div>
+                                            <div class="flex flex-col gap-1">
+                                                <label class="text-[11px] font-extrabold uppercase text-amanna-950">Semester:</label>
+                                                <select onchange="handleSelectSemesterRaport(this.value)" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm font-semibold">
+                                                    <option value="SEMUA" ${activeSemester === 'SEMUA' ? 'selected' : ''}>Semua Semester</option>
+                                                    ${semesterOptions.map(sem => `<option value="${escapeAttr(sem)}" ${activeSemester === sem ? 'selected' : ''}>${escapeHtml(sem)}</option>`).join('')}
+                                                </select>
+                                            </div>
+                                            <div class="flex flex-col gap-1">
+                                                <label class="text-[11px] font-extrabold uppercase text-amanna-950">Tahun Ajaran:</label>
+                                                <select onchange="handleSelectTahunRaport(this.value)" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm font-semibold">
+                                                    <option value="SEMUA" ${activeTahun === 'SEMUA' ? 'selected' : ''}>Semua Tahun Ajaran</option>
+                                                    ${tahunOptions.map(th => `<option value="${escapeAttr(th)}" ${activeTahun === th ? 'selected' : ''}>${escapeHtml(th)}</option>`).join('')}
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <div class="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
+                                            <label class="text-xs font-extrabold uppercase text-amanna-950 shrink-0">Pilih Raport Pratinjau:</label>
+                                            <select onchange="previewCetakRaportDeskriptif(this.value)" class="flex-1 px-3.5 py-2 rounded-xl border border-stone-300 bg-white text-sm font-semibold">
+                                                ${(filteredReports.length > 0 ? filteredReports : list).map(item => `
+                                                    <option value="${escapeAttr(item.id_raport)}" ${item.id_raport === r?.id_raport ? 'selected' : ''}>
+                                                        ${escapeHtml(item.nama)} (${escapeHtml(item.kelas || '-')}) — ${escapeHtml(item.tahun || '-')} • ${escapeHtml(item.semester || '-')}
+                                                    </option>
+                                                `).join('')}
+                                            </select>
+                                        </div>
+                                        <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 pt-2 border-t border-stone-200/70">
+                                            <span>Target <strong>Cetak 1 Kelas</strong>: Kelas <strong>${escapeHtml(activeKelas === 'SEMUA' ? 'Semua' : activeKelas)}</strong> • Semester <strong>${escapeHtml(activeSemester === 'SEMUA' ? 'Semua' : activeSemester)}</strong> • TA <strong>${escapeHtml(activeTahun === 'SEMUA' ? 'Semua' : activeTahun)}</strong> (${matchingCount} raport).</span>
+                                            <button type="button" onclick="cetakSatuKelasRaportDocs('doc')" class="px-3 py-1.5 rounded-lg bg-gold-500 hover:bg-gold-600 text-amanna-950 font-extrabold inline-flex items-center gap-1">
+                                                <i data-lucide="files" class="w-3.5 h-3.5"></i> Cetak 1 Kelas (${matchingCount})
+                                            </button>
+                                        </div>
+                                    </div>
+                                    ${classErr ? `
+                                        <div class="p-4 rounded-2xl bg-red-50 border border-red-200 text-xs font-bold text-red-900 flex items-center gap-2">
+                                            <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0"></i>
+                                            <span>${escapeHtml(classErr)}</span>
+                                        </div>
+                                    ` : ''}
+                                    ${classGen ? `
+                                        <div class="p-4 rounded-2xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                            <div>
+                                                <div class="text-xs font-extrabold text-amanna-950 flex items-center gap-1.5">
+                                                    <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-700"></i>
+                                                    Dokumen Raport 1 Kelas Berhasil Dibuat (${escapeHtml(classGen.generatedAt)}) • ${escapeHtml(String(classGen.totalSiswa || matchingCount))} Siswa
+                                                </div>
+                                                <div class="text-xs text-slate-700 mt-0.5">${escapeHtml(classGen.fileName)}</div>
+                                            </div>
+                                            <div class="flex flex-wrap items-center gap-2">
+                                                ${classGen.docUrl ? `
+                                                    <a href="${escapeAttr(classGen.docUrl)}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl bg-white hover:bg-amber-100 text-amanna-950 border border-amber-400 text-xs font-extrabold inline-flex items-center gap-1.5">
+                                                        <i data-lucide="external-link" class="w-3.5 h-3.5"></i> Buka Google Docs 1 Kelas
+                                                    </a>
+                                                ` : ''}
+                                                ${classGen.pdfUrl ? `
+                                                    <a href="${escapeAttr(classGen.pdfUrl)}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl bg-amanna-800 hover:bg-amanna-900 text-white text-xs font-extrabold inline-flex items-center gap-1.5">
+                                                        <i data-lucide="file-down" class="w-3.5 h-3.5 text-gold-400"></i> Unduh PDF 1 Kelas
+                                                    </a>
+                                                ` : ''}
+                                            </div>
+                                        </div>
+                                    ` : ''}
+                                `;
+                            })()}
 
                             ${(errMsg || !currentGsUrl) ? `
                                 <div class="p-4 rounded-2xl ${errMsg ? 'bg-red-50 border-red-200' : 'bg-amber-50 border-amber-200'} border space-y-3">
                                     <div class="text-xs font-extrabold ${errMsg ? 'text-red-900' : 'text-amber-950'} flex items-center gap-1.5">
                                         <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0"></i>
-                                        <span>${errMsg ? escapeHtml(errMsg) : 'URL Google Apps Script Web App belum terpasang — isi di bawah agar Generate Google Docs aktif.'}</span>
+                                        <span>${errMsg ? escapeHtml(errMsg) : 'URL Google Apps Script Web App belum terpasang — isi di bawah agar Cetak 1 Kelas aktif.'}</span>
                                     </div>
                                     <div class="flex flex-col sm:flex-row gap-2">
                                         <input type="url" id="tk-raport-inline-gs-url" value="${escapeAttr(currentGsUrl)}" placeholder="https://script.google.com/macros/s/AKfycb.../exec" class="flex-1 px-3.5 py-2 rounded-xl border border-stone-300 bg-white text-xs font-mono focus:outline-none focus:ring-2 focus:ring-amanna-600">
@@ -3975,6 +4599,90 @@
 
         function escapeJs(str) {
             return String(str ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        }
+
+        let activePrintLockCount = 0;
+        let printProgressValue = 0;
+        let printProgressTimer = null;
+        let printHideTimeout = null;
+
+        function setPrintProgress(pct, detail) {
+            const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+            printProgressValue = Math.max(printProgressValue, clamped);
+            const pctEl = document.getElementById('print-loading-percent');
+            const pctLabelEl = document.getElementById('print-loading-percent-label');
+            const barEl = document.getElementById('print-loading-bar');
+            const detEl = document.getElementById('print-loading-detail');
+            if (pctEl) pctEl.textContent = `${printProgressValue}%`;
+            if (pctLabelEl) pctLabelEl.textContent = `${printProgressValue}%`;
+            if (barEl) barEl.style.width = `${printProgressValue}%`;
+            if (detEl && detail) detEl.textContent = detail;
+        }
+
+        function showPrintLoading(title, subtitle, detail) {
+            if (printHideTimeout) {
+                clearTimeout(printHideTimeout);
+                printHideTimeout = null;
+            }
+            if (printProgressTimer) {
+                clearInterval(printProgressTimer);
+                printProgressTimer = null;
+            }
+            activePrintLockCount++;
+            printProgressValue = 0;
+
+            const modal = document.getElementById('print-loading-modal');
+            const titleEl = document.getElementById('print-loading-title');
+            const subEl = document.getElementById('print-loading-subtitle');
+            if (titleEl && title) titleEl.textContent = title;
+            if (subEl && subtitle) subEl.textContent = subtitle;
+
+            setPrintProgress(8, detail || 'Menyiapkan proses pencetakan...');
+            if (modal) modal.classList.remove('hidden');
+            lucide.createIcons();
+
+            printProgressTimer = setInterval(() => {
+                if (printProgressValue < 35) {
+                    setPrintProgress(printProgressValue + 5, 'Mengirim data & menyusun struktur dokumen...');
+                } else if (printProgressValue < 72) {
+                    setPrintProgress(printProgressValue + 3, 'Menunggu respon Google Apps Script & pembuatan file...');
+                } else if (printProgressValue < 92) {
+                    setPrintProgress(printProgressValue + 1, 'Menyempurnakan format halaman & tautan dokumen...');
+                }
+            }, 350);
+        }
+
+        function updatePrintLoadingDetail(detail, pct) {
+            if (typeof pct === 'number') {
+                setPrintProgress(pct, detail);
+            } else {
+                const detEl = document.getElementById('print-loading-detail');
+                if (detEl && detail) detEl.textContent = detail;
+            }
+        }
+
+        function hidePrintLoading(completed = true) {
+            activePrintLockCount = Math.max(0, activePrintLockCount - 1);
+            if (activePrintLockCount > 0) return;
+
+            if (printProgressTimer) {
+                clearInterval(printProgressTimer);
+                printProgressTimer = null;
+            }
+
+            const finalizeClose = () => {
+                const modal = document.getElementById('print-loading-modal');
+                if (modal) modal.classList.add('hidden');
+                printProgressValue = 0;
+                setPrintProgress(0, '');
+            };
+
+            if (completed && printProgressValue > 0) {
+                setPrintProgress(100, 'Proses cetak selesai (100%). Membuka hasil dokumen...');
+                printHideTimeout = setTimeout(finalizeClose, 450);
+            } else {
+                finalizeClose();
+            }
         }
 
         function showToast(msg, type = 'success') {
